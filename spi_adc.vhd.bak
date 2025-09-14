@@ -1,0 +1,79 @@
+library IEEE;
+use IEEE.STD_LOGIC_1164.ALL;
+use IEEE.STD_LOGIC_ARITH.ALL;
+use IEEE.STD_LOGIC_UNSIGNED.ALL;
+
+entity spi_adc is
+    Port (
+        clk : in std_logic;          -- Global clock input
+        rst : in std_logic;          -- Reset input, active low
+        start : in std_logic;        -- Start conversion input
+        miso : in std_logic;         -- Master Input Slave Output (data from ADC)
+        cs : out std_logic;          -- Chip Select output
+        sck : out std_logic;         -- Serial Clock output to ADC
+        eoc : out std_logic;         -- End of Conversion signal
+        data : out std_logic_vector(11 downto 0)  -- Conversion result (12 bits)
+    );
+end spi_adc;
+
+architecture Behavioral of spi_adc is
+    signal bit_count : integer range 0 to 11 := 0;
+    signal shift_reg : std_logic_vector(11 downto 0) := (others => '0');
+    signal sck_reg : std_logic := '0';
+    signal cs_reg : std_logic := '1';
+    signal eoc_reg : std_logic := '0';
+    signal conversion_active : std_logic := '0';
+begin
+
+    -- SPI Clock generation
+    process(clk, rst)
+    begin
+        if rst = '0' then
+            sck_reg <= '0';
+        elsif rising_edge(clk) then
+            if conversion_active = '1' then
+                sck_reg <= not sck_reg;
+            else
+                sck_reg <= '0';
+            end if;
+        end if;
+    end process;
+
+    -- Main SPI ADC control process
+    process(clk, rst)
+    begin
+        if rst = '0' then
+            bit_count <= 0;
+            shift_reg <= (others => '0');
+            cs_reg <= '1';
+            eoc_reg <= '0';
+            conversion_active <= '0';
+        elsif rising_edge(clk) then
+            if start = '1' and conversion_active = '0' then
+                cs_reg <= '0';  -- Start the conversion by pulling CS low
+                bit_count <= 0;
+                conversion_active <= '1';
+            elsif conversion_active = '1' then
+                if rising_edge(sck_reg) then
+                    shift_reg(bit_count) <= miso;
+                    if bit_count = 11 then
+                        conversion_active <= '0';
+                        cs_reg <= '1';  -- End the conversion by pulling CS high
+                        eoc_reg <= '1'; -- Signal end of conversion
+                    else
+                        bit_count <= bit_count + 1;
+                    end if;
+                end if;
+            elsif eoc_reg = '1' then
+                eoc_reg <= '0';
+            end if;
+        end if;
+    end process;
+
+    -- Assign internal signals to outputs
+    sck <= sck_reg;
+    cs <= cs_reg;
+    eoc <= eoc_reg;
+    data <= shift_reg;
+
+end Behavioral;
